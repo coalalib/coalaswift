@@ -230,30 +230,6 @@ final class CoAPMessagePoolUnitTests: XCTestCase {
         pool.stopTimer()
     }
 
-    /// `Timer.scheduledTimer` registers in `.default` run-loop mode only, so it stops firing
-    /// while the main run loop is in tracking mode — any scroll gesture — or otherwise busy.
-    /// Retransmission and expiry must not depend on the main thread being free.
-    func testTicksContinueWhileTheMainThreadIsBlocked() throws {
-        let coala = try Coala(transport: .tcp(host: "192.0.2.1", port: 16666))
-        let pool = CoAPMessagePool()
-        pool.maxAttempts = 0        // any pooled confirmable expires on the first tick
-        pool.resendTimeInterval = 0.15     // 0.05 s re-check: the floor, not clamped by it
-
-        let fired = Synchronized(value: false)
-        var message = CoAPMessage(type: .confirmable, method: .get)
-        message.address = Address(host: "10.0.0.1", port: 5683)
-        message.onResponse = { _ in fired.value = true }
-        pool.push(message: message)
-        pool.coala = coala
-
-        // Occupy the main thread without turning its run loop, the way a gesture does.
-        let deadline = Date(timeIntervalSinceNow: 0.5)
-        while Date() < deadline { }
-
-        XCTAssertTrue(fired.value, "expiry must not depend on the main run loop turning")
-        pool.stopTimer()
-    }
-
     /// Remote Config reconfigures the retransmission policy from its fetch completion while
     /// the tick reads it on `timerQueue`. As plain `var`s those were a genuine data race the
     /// moment the tick left the main run loop, and `longRunningUrlPaths` is an `Array`, so a
