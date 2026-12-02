@@ -221,7 +221,27 @@ public class Coala: NSObject {
     /// External logger can be used here
     public static var logger: CoalaLogger? = DefaultLogger()
 
-    static var keyPair = Curve25519.generateKeyPair()
+    private static let keyPairLock = NSLock()
+    private static var cachedKeyPair: ECKeyPair?
+
+    /// Process-wide key pair for secure sessions. Created on first use and kept for the
+    /// process lifetime (peers pin our public key). A failed attempt is not cached: the
+    /// next handshake tries again.
+    static func keyPair() throws -> ECKeyPair {
+        try keyPairLock.withLock {
+            if let keyPair = cachedKeyPair {
+                return keyPair
+            }
+            let keyPair = try Curve25519.generateKeyPair()
+            cachedKeyPair = keyPair
+            return keyPair
+        }
+    }
+
+    /// Tests only: forgets the cached key pair so the next handshake creates a new one.
+    static func resetKeyPairForTesting() {
+        keyPairLock.withLock { cachedKeyPair = nil }
+    }
 
     private let tcpSocketFactory: (Coala, DispatchQueue, DispatchQueue) -> GCDAsyncSocket
 

@@ -13,14 +13,16 @@ class SecuredSession {
     let incoming: Bool
     var aead: AEAD?
 
+    private let keyPair: ECKeyPair
     private(set) var peerPublicKey: Data?
 
-    init(incoming: Bool) {
+    init(incoming: Bool) throws {
         self.incoming = incoming
+        self.keyPair = try Coala.keyPair()
     }
 
     var publicKey: Data {
-        return Coala.keyPair.publicKey()
+        return keyPair.publicKey()
     }
 
     enum SecuredSessionError: Error {
@@ -32,7 +34,7 @@ class SecuredSession {
         var sharedSecret: Data!
         SwiftTryCatch.tryRun({
             sharedSecret = Curve25519.generateSharedSecret(fromPublicKey: peerPublicKey,
-                                                           andKeyPair: Coala.keyPair)
+                                                           andKeyPair: self.keyPair)
         }, catchRun: nil, finallyRun: nil)
         guard sharedSecret != nil else {
             throw SecuredSessionError.curve25519SharedSecretGenerationFailed

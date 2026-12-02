@@ -12,8 +12,8 @@ import XCTest
 class SecuredSessionTests: XCTestCase {
 
     func testDuplex() throws {
-        let session1 = SecuredSession(incoming: false)
-        let session2 = SecuredSession(incoming: true)
+        let session1 = try SecuredSession(incoming: false)
+        let session2 = try SecuredSession(incoming: true)
         try session1.start(peerPublicKey: session2.publicKey)
         try session2.start(peerPublicKey: session1.publicKey)
         let plainText = "The quick, brown fox jumps over a lazy dog.".data
