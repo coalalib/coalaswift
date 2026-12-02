@@ -54,11 +54,15 @@ extern int  curve25519_sign(unsigned char* signature_out, /* 64 bytes */
 }
 
 
-+(ECKeyPair*)generateKeyPair{
++(nullable ECKeyPair*)generateKeyPairWithError:(NSError **)error{
+    NSData *randomBytes = [Randomness generateRandomBytes:32 error:error];
+    if (randomBytes == nil) {
+        return nil;
+    }
     ECKeyPair* keyPair =[[ECKeyPair alloc] init];
     
     // Generate key pair as described in https://code.google.com/p/curve25519-donna/
-    memcpy(keyPair->privateKey, [[Randomness  generateRandomBytes:32] bytes], 32);
+    memcpy(keyPair->privateKey, [randomBytes bytes], 32);
     keyPair->privateKey[0]  &= 248;
     keyPair->privateKey[31] &= 127;
     keyPair->privateKey[31] |= 64;
@@ -75,7 +79,10 @@ extern int  curve25519_sign(unsigned char* signature_out, /* 64 bytes */
 
 -(NSData*) sign:(NSData*)data{
     Byte signatureBuffer[ECCSignatureLength];
-    NSData *randomBytes = [Randomness generateRandomBytes:64];
+    NSData *randomBytes = [Randomness generateRandomBytes:64 error:NULL];
+    if (randomBytes == nil) {
+        @throw [NSException exceptionWithName:NSInternalInconsistencyException reason:@"No random bytes to sign the message." userInfo:nil];
+    }
     
     if(curve25519_sign(signatureBuffer, self->privateKey, [data bytes], [data length], [randomBytes bytes]) == -1 ){
         @throw [NSException exceptionWithName:NSInternalInconsistencyException reason:@"Message couldn't be signed." userInfo:nil];
@@ -113,8 +120,8 @@ extern int  curve25519_sign(unsigned char* signature_out, /* 64 bytes */
 
 @implementation Curve25519
 
-+(ECKeyPair*)generateKeyPair{
-    return [ECKeyPair generateKeyPair];
++(nullable ECKeyPair*)generateKeyPairWithError:(NSError **)error{
+    return [ECKeyPair generateKeyPairWithError:error];
 }
 
 +(NSData*)generateSharedSecretFromPublicKey:(NSData *)theirPublicKey andKeyPair:(ECKeyPair *)keyPair{

@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/Foundation.h>
+#import <Curve25519/Randomness.h>
 
 #define ECCKeyLength 32
 #define ECCSignatureLength 64
@@ -36,10 +37,12 @@ NS_ASSUME_NONNULL_BEGIN
 /**
  *  Generate a curve25519 key pair
  *
- *  @return curve25519 key pair.
+ *  @param error Set when the system random generator failed; no key pair is created then.
+ *
+ *  @return curve25519 key pair, or nil if no random bytes were available.
  */
 
-+ (ECKeyPair*)generateKeyPair;
++ (nullable ECKeyPair*)generateKeyPairWithError:(NSError **)error;
 
 @end
 NS_ASSUME_NONNULL_END

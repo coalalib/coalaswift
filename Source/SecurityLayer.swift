@@ -66,12 +66,17 @@ final class SecurityLayer: InLayer {
                         proxyAddress: sourceMessage.proxyViaAddress,
                         proxySecurityId: proxySecurityId
                     )
-                    startSession(
-                        with: sessionKey,
-                        toAddress: fromAddress,
-                        coala: coala,
-                        andSendMessage: sourceMessage
-                    )
+                    do {
+                        try startSession(
+                            with: sessionKey,
+                            toAddress: fromAddress,
+                            coala: coala,
+                            andSendMessage: sourceMessage
+                        )
+                    } catch {
+                        sourceMessage.onResponse?(.error(error: error))
+                        throw error
+                    }
                 }
             }
             return
@@ -139,7 +144,7 @@ final class SecurityLayer: InLayer {
                 proxySecurityId: proxySecurityId
             )
 
-            let session = SecuredSession(incoming: true)
+            let session = try SecuredSession(incoming: true)
             securedSessionPool.mutate { $0[sessionKey] = session }
             try session.start(peerPublicKey: payload.data)
             var response = CoAPMessage(ackTo: message, from: fromAddress, code: .content)
@@ -165,8 +170,8 @@ extension SecurityLayer: OutLayer {
     func startSession(with sessionKey: SecuredSessionKey,
                       toAddress: Address,
                       coala: Coala,
-                      andSendMessage message: CoAPMessage) {
-        let session = SecuredSession(incoming: false)
+                      andSendMessage message: CoAPMessage) throws {
+        let session = try SecuredSession(incoming: false)
         securedSessionPool.mutate { $0[sessionKey] = session }
         performHandshake(
             coala: coala,
@@ -206,7 +211,7 @@ extension SecurityLayer: OutLayer {
         )
 
         guard let session = securedSessionPool.value[sessionKey] else {
-            startSession(
+            try startSession(
                 with: sessionKey,
                 toAddress: toAddress,
                 coala: coala,
@@ -289,6 +294,7 @@ extension SecurityLayer: OutLayer {
             } catch {
                 LogError("Secure session establishment failed", context: LogContext.error(error))
                 completion(error)
+                return
             }
             completion(nil)
         }

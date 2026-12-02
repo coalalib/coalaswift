@@ -11,7 +11,7 @@
 		6189C1891DC74D2C005D8DEC /* Curve25519.m in Sources */ = {isa = PBXBuildFile; fileRef = 6189C12D1DC74D2C005D8DEC /* Curve25519.m */; };
 		6189C18A1DC74D2C005D8DEC /* Ed25519.h in Headers */ = {isa = PBXBuildFile; fileRef = 6189C12E1DC74D2C005D8DEC /* Ed25519.h */; };
 		6189C18B1DC74D2C005D8DEC /* Ed25519.m in Sources */ = {isa = PBXBuildFile; fileRef = 6189C12F1DC74D2C005D8DEC /* Ed25519.m */; };
-		6189C18C1DC74D2C005D8DEC /* Randomness.h in Headers */ = {isa = PBXBuildFile; fileRef = 6189C1301DC74D2C005D8DEC /* Randomness.h */; };
+		6189C18C1DC74D2C005D8DEC /* Randomness.h in Headers */ = {isa = PBXBuildFile; fileRef = 6189C1301DC74D2C005D8DEC /* Randomness.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		6189C18D1DC74D2C005D8DEC /* Randomness.m in Sources */ = {isa = PBXBuildFile; fileRef = 6189C1311DC74D2C005D8DEC /* Randomness.m */; };
 		6189C1901DC74D2C005D8DEC /* curve25519-donna.c in Sources */ = {isa = PBXBuildFile; fileRef = 6189C1361DC74D2C005D8DEC /* curve25519-donna.c */; settings = {COMPILER_FLAGS = "-w"; }; };
 		6189C1911DC74D2C005D8DEC /* compare.c in Sources */ = {isa = PBXBuildFile; fileRef = 6189C1391DC74D2C005D8DEC /* compare.c */; settings = {COMPILER_FLAGS = "-w"; }; };

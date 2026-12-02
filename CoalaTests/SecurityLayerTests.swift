@@ -1,4 +1,5 @@
 import XCTest
+import Curve25519
 @testable import Coala
 
 /// Core SecurityLayer paths: plain-coap pass-through, coaps without a session
@@ -28,6 +29,7 @@ final class SecurityLayerTests: XCTestCase {
     }
 
     override func tearDown() {
+        Randomness.setFailsForTesting(false)
         coala?.stop()
         coala = nil
         layer = nil
@@ -133,8 +135,118 @@ final class SecurityLayerTests: XCTestCase {
         XCTAssertEqual(reply.getIntegerOptions(.handshakeType).first, 2)
         XCTAssertEqual(reply.messageId, 7)
         XCTAssertEqual(reply.responseCode, .content)
-        XCTAssertEqual(reply.payload?.data, Coala.keyPair.publicKey(),
+        XCTAssertEqual(reply.payload?.data, try Coala.keyPair().publicKey(),
                        "handshake response must carry our own public key")
+    }
+
+    // MARK: - System random generator failure
+
+    /// Makes the next key pair creation fail: forgets the cached key pair and makes the
+    /// system random generator report an error with a full-length (zero) buffer.
+    private func failSystemRandom() {
+        Coala.resetKeyPairForTesting()
+        Randomness.setFailsForTesting(true)
+    }
+
+    private func assertIsRandomFailure(_ error: Error, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual((error as NSError).domain, NSOSStatusErrorDomain,
+                       "expected the random generator failure, got \(error)", file: file, line: line)
+    }
+
+    private func coapsGet(to receiver: UDPReceiver) -> CoAPMessage {
+        return CoAPMessage(type: .confirmable,
+                           method: .get,
+                           url: URL(string: "coaps://127.0.0.1:\(receiver.port)/x"))
+    }
+
+    func testOutboundCoapsSendsHandshakeOnlyOnceKeyPairExists() throws {
+        failSystemRandom()
+        let receiver = try XCTUnwrap(UDPReceiver())
+        var toAddress = Address(host: "127.0.0.1", port: receiver.port)
+        var failed = coapsGet(to: receiver)
+
+        XCTAssertThrowsError(try layer.run(coala: coala, message: &failed, toAddress: &toAddress)) { error in
+            assertIsRandomFailure(error)
+        }
+        XCTAssertNil(receiver.receive(timeout: 0.5), "no handshake may be sent without a key pair")
+        XCTAssertEqual(pendingMessages().count, 0, "message must not wait for a handshake that never starts")
+
+        Randomness.setFailsForTesting(false)
+        var retried = coapsGet(to: receiver)
+        XCTAssertThrowsError(try layer.run(coala: coala, message: &retried, toAddress: &toAddress)) { error in
+            XCTAssertEqual(error as? SecurityLayer.SecurityLayerError, .handshakeInProgress)
+        }
+
+        let datagram = try XCTUnwrap(receiver.receive(timeout: 2), "handshake must be sent once a key pair exists")
+        let handshake = try CoAPSerializer.coapMessageWithData(datagram)
+        XCTAssertEqual(handshake.getIntegerOptions(.handshakeType).first, 1)
+        XCTAssertEqual(handshake.payload?.data, try Coala.keyPair().publicKey())
+    }
+
+    func testCoalaSendOfCoapsMessageWithoutKeyPairThrowsToCaller() throws {
+        failSystemRandom()
+        let receiver = try XCTUnwrap(UDPReceiver())
+
+        XCTAssertThrowsError(try coala.send(coapsGet(to: receiver))) { error in
+            assertIsRandomFailure(error)
+        }
+        XCTAssertNil(receiver.receive(timeout: 0.5), "no handshake may be sent without a key pair")
+    }
+
+    func testSessionNotFoundRestartWithoutKeyPairFailsTheSourceMessage() throws {
+        failSystemRandom()
+        let receiver = try XCTUnwrap(UDPReceiver())
+        var reportedError: Error?
+        var source = coapsGet(to: receiver)
+        source.onResponse = { response in
+            if case .error(let error) = response { reportedError = error }
+        }
+        var sessionNotFound = CoAPMessage(type: .acknowledgement,
+                                          code: .response(.unauthorized),
+                                          messageId: source.messageId)
+        sessionNotFound.setOption(.sessionNotFound, value: 1)
+        coala.messagePool.push(message: source)
+        waitFor("source message must be pooled") {
+            self.coala.messagePool.getSourceMessageFor(message: sessionNotFound) != nil
+        }
+        var fromAddress = Address(host: "127.0.0.1", port: receiver.port)
+        var ack: CoAPMessage?
+
+        XCTAssertThrowsError(try layer.run(coala: coala,
+                                           message: &sessionNotFound,
+                                           fromAddress: &fromAddress,
+                                           ack: &ack)) { error in
+            assertIsRandomFailure(error)
+        }
+        assertIsRandomFailure(try XCTUnwrap(reportedError, "the waiting request must be failed, not dropped"))
+        XCTAssertNil(receiver.receive(timeout: 0.5), "no handshake may be sent without a key pair")
+    }
+
+    func testIncomingHandshakeWithoutKeyPairIsNotAnsweredAndOpensNoSession() throws {
+        failSystemRandom()
+        let receiver = try XCTUnwrap(UDPReceiver())
+        var handshake = CoAPMessage(type: .confirmable, code: .request(.get), messageId: 7)
+        handshake.setOption(.handshakeType, value: 1)
+        handshake.payload = Data.randomData(length: 32)
+        var fromAddress = Address(host: "127.0.0.1", port: receiver.port)
+
+        XCTAssertThrowsError(try layer.handleIncomingHandshake(coala: coala,
+                                                               message: handshake,
+                                                               fromAddress: fromAddress)) { error in
+            assertIsRandomFailure(error)
+        }
+        XCTAssertNil(receiver.receive(timeout: 0.5), "the peer must get no handshake reply")
+
+        // No session was opened: a secured message from that peer is still rejected.
+        var secured = CoAPMessage(type: .confirmable, code: .request(.get), messageId: 8)
+        secured.scheme = .coapSecure
+        var ack: CoAPMessage?
+        XCTAssertThrowsError(try layer.run(coala: coala,
+                                           message: &secured,
+                                           fromAddress: &fromAddress,
+                                           ack: &ack)) { error in
+            XCTAssertEqual(error as? SecurityLayer.SecurityLayerError, .sessionNotEstablished)
+        }
     }
 
     func testIncomingHandshakeWithoutPayloadThrowsPayloadExpected() {
